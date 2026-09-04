@@ -222,6 +222,7 @@ function HomePageInner() {
     <div className="min-h-screen bg-[var(--color-background)]">
       <Navbar
         onSearch={handleSearch}
+        searchValue={searchQuery}
         onCampusChange={handleCampus}
         onSchoolChange={handleSchool}
         onSubjectChange={handleSubject}
@@ -241,10 +242,6 @@ function HomePageInner() {
           <div className="absolute top-0 left-1/2 -translate-x-1/2 w-[600px] h-[200px] bg-emerald-500/10 rounded-full blur-3xl"></div>
           
           <div className="relative max-w-7xl mx-auto text-center">
-            <div className="inline-flex items-center gap-2 bg-emerald-900/30 border border-emerald-800/40 text-emerald-400 text-xs font-semibold px-4 py-1.5 rounded-full mb-6">
-              <span className="w-1.5 h-1.5 bg-[var(--color-primary)] rounded-full animate-pulse"></span>
-              University of Management and Technology — Lahore & Sialkot
-            </div>
             <h1 className="text-4xl md:text-6xl font-black text-white mb-4 tracking-tight leading-tight">
               Rate Your UMT<br />
               <span className="text-transparent bg-clip-text bg-gradient-to-r from-emerald-400 to-teal-400">Professors Anonymously</span>
@@ -278,28 +275,49 @@ function HomePageInner() {
         {/* Professor Grid Section */}
         <section className="max-w-7xl mx-auto px-4 sm:px-6 pb-16">
           
-          {/* Status Bar */}
-          <div className="flex items-center justify-between mb-6">
-            <div className="text-sm text-[var(--color-muted)]">
-              {loading ? (
-                <span className="flex items-center gap-2">
-                  <svg className="animate-spin h-4 w-4 text-[var(--color-primary)]" viewBox="0 0 24 24" fill="none">
-                    <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"/>
-                    <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"/>
+          {/* Main Content Search Bar */}
+          <div className="max-w-xl mx-auto px-4 mb-6">
+            <div className="relative flex items-center w-full">
+              <div className="absolute inset-y-0 left-3.5 sm:left-4 flex items-center pointer-events-none text-[var(--color-muted)]">
+                <svg className="h-4 w-4 sm:h-5 sm:w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
+                </svg>
+              </div>
+              <input
+                type="text"
+                id="main-search-input"
+                value={searchQuery}
+                onChange={(e) => handleSearch(e.target.value)}
+                placeholder="Search professors by name, department, or course..."
+                className="w-full bg-[var(--color-surface)] border border-[var(--color-border)] text-sm sm:text-base text-white rounded-2xl pl-10 sm:pl-12 pr-10 py-3 sm:py-3.5 shadow-lg shadow-black/20 focus:outline-none focus:border-[var(--color-primary)] focus:ring-2 focus:ring-[var(--color-primary)]/20 transition-all placeholder-[var(--color-muted)]"
+              />
+              {searchQuery && (
+                <button
+                  type="button"
+                  onClick={() => handleSearch('')}
+                  className="absolute inset-y-0 right-3 sm:right-3.5 flex items-center text-[var(--color-muted)] hover:text-white transition-colors"
+                  aria-label="Clear search"
+                >
+                  <svg className="h-4 w-4 sm:h-5 sm:w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
                   </svg>
-                  Loading professors...
-                </span>
-              ) : dbError ? (
-                <span className="text-red-400">⚠️ Database not initialized. Run the setup script.</span>
-              ) : (
-                <span>
-                  Showing <strong className="text-white">{paginated.length}</strong> of <strong className="text-white">{filtered.length}</strong> professors
-                  {(searchQuery || campusFilter || schoolFilter || subjectFilter) && (
-                    <button onClick={() => { setSearchQuery(''); setCampusFilter(''); setSchoolFilter(''); setSubjectFilter(''); }} className="ml-2 text-[var(--color-primary)] hover:underline text-xs">Clear filters</button>
-                  )}
-                </span>
+                </button>
               )}
             </div>
+
+            {/* Clear filters shortcut if any filter active */}
+            {(searchQuery || campusFilter || schoolFilter || subjectFilter) && (
+              <div className="flex items-center justify-center mt-3">
+                <button
+                  type="button"
+                  onClick={() => { setSearchQuery(''); setCampusFilter(''); setSchoolFilter(''); setSubjectFilter(''); }}
+                  className="inline-flex items-center gap-1.5 text-xs text-[var(--color-primary)] hover:text-[var(--color-primary-hover)] bg-[var(--color-surface)] border border-[var(--color-border)] px-3 py-1 rounded-full transition-colors hover:border-[var(--color-primary)]/40"
+                >
+                  <span>Clear active filters</span>
+                  <span className="font-bold">×</span>
+                </button>
+              </div>
+            )}
           </div>
 
           {/* Database Error Help */}

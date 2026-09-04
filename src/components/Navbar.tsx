@@ -6,6 +6,7 @@ import Logo from '@/components/Logo';
 
 type NavbarProps = {
   onSearch: (query: string) => void;
+  searchValue?: string;
   onCampusChange: (campus: string) => void;
   onSchoolChange: (school: string) => void;
   onSubjectChange?: (subject: string) => void;
@@ -31,11 +32,28 @@ const UMT_SCHOOLS = [
   { value: 'School of Pharmacy (SOP)', label: 'SOP – Pharmacy' },
 ];
 
-export function Navbar({ onSearch, onCampusChange, onSchoolChange, onSubjectChange = () => {}, uniqueSubjects = [], isLoggedIn, userEmail, onSignIn, onSignOut }: NavbarProps) {
-  const [searchValue, setSearchValue] = useState('');
+export function Navbar({
+  onSearch,
+  searchValue: controlledSearchValue,
+  onCampusChange,
+  onSchoolChange,
+  onSubjectChange = () => {},
+  uniqueSubjects = [],
+  isLoggedIn,
+  userEmail,
+  onSignIn,
+  onSignOut
+}: NavbarProps) {
+  const [searchValue, setSearchValue] = useState(controlledSearchValue ?? '');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [placeholder, setPlaceholder] = useState('Search professor name or course code...');
   const debounceRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+
+  useEffect(() => {
+    if (controlledSearchValue !== undefined) {
+      setSearchValue(controlledSearchValue);
+    }
+  }, [controlledSearchValue]);
 
   const handleSearch = useCallback((value: string) => {
     setSearchValue(value);
@@ -66,8 +84,8 @@ export function Navbar({ onSearch, onCampusChange, onSchoolChange, onSubjectChan
           <Logo />
         </Link>
 
-        {/* Center/Flexible: Search Bar (visible across all screen sizes) */}
-        <div className="relative flex-1 max-w-md min-w-0">
+        {/* Center/Flexible: Search Bar (Desktop only, hidden on mobile) */}
+        <div className="relative flex-1 max-w-md min-w-0 hidden md:flex">
           <div className="absolute inset-y-0 left-2.5 sm:left-3 flex items-center pointer-events-none">
             <svg className="h-3.5 w-3.5 sm:h-4 sm:w-4 text-[var(--color-muted)]" fill="none" viewBox="0 0 24 24" stroke="currentColor">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
