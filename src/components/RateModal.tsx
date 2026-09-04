@@ -1,8 +1,9 @@
 'use client';
-import { useState } from 'react';
-import { supabase } from '@/lib/supabase';
+import { useState, useEffect, useRef } from 'react';
 import type { Professor } from '@/lib/supabase';
-import { normalizeSubject, getSuggestedCourses } from '@/lib/subjectMatcher';
+import { normalizeSubject } from '@/lib/subjectMatcher';
+import { checkBlocklists } from '@/lib/moderateText';
+import { searchCourses, type Course } from '@/data/umtCourses';
 
 const AVAILABLE_TAGS = [
   'Super Friendly', 'Fair Grader', 'Clear Explanations', 'Engaging Lectures',
@@ -21,7 +22,7 @@ type RateModalProps = {
   onSuccess?: (addedSubject: string) => void;
 };
 
-export function RateModal({ isOpen, onClose, professor, isLoggedIn, userEmail, userId, onRequireAuth, onSuccess }: RateModalProps) {
+export function RateModal({ isOpen, onClose, professor, isLoggedIn, userEmail, onRequireAuth, onSuccess }: RateModalProps) {
   const [rating, setRating] = useState(0);
   const [hoverRating, setHoverRating] = useState(0);
   const [selectedTags, setSelectedTags] = useState<string[]>([]);
@@ -31,12 +32,51 @@ export function RateModal({ isOpen, onClose, professor, isLoggedIn, userEmail, u
   const [submitted, setSubmitted] = useState(false);
   const [error, setError] = useState('');
 
+  // Searchable course combobox state
+  const [isCourseOpen, setIsCourseOpen] = useState(false);
+  const [courseSearch, setCourseSearch] = useState('');
+  const comboboxRef = useRef<HTMLDivElement>(null);
+  const searchInputRef = useRef<HTMLInputElement>(null);
+
+  // Auto-dismiss floating error notification after 6 seconds
+  useEffect(() => {
+    if (!error) return;
+    const timer = setTimeout(() => {
+      setError('');
+    }, 6000);
+    return () => clearTimeout(timer);
+  }, [error]);
+
+  // Handle click outside and Escape key for course combobox dropdown
+  useEffect(() => {
+    function handleClickOutside(e: MouseEvent) {
+      if (comboboxRef.current && !comboboxRef.current.contains(e.target as Node)) {
+        setIsCourseOpen(false);
+      }
+    }
+    function handleKeyDown(e: KeyboardEvent) {
+      if (e.key === 'Escape') {
+        setIsCourseOpen(false);
+      }
+    }
+    if (isCourseOpen) {
+      document.addEventListener('mousedown', handleClickOutside);
+      document.addEventListener('keydown', handleKeyDown);
+      setTimeout(() => searchInputRef.current?.focus(), 50);
+    }
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [isCourseOpen]);
+
   if (!isOpen || !professor) return null;
 
   const reset = () => {
     setRating(0); setHoverRating(0); setSelectedTags([]);
     setCourse(''); setComment(''); setSubmitting(false);
     setSubmitted(false); setError('');
+    setIsCourseOpen(false); setCourseSearch('');
   };
 
   const handleClose = () => { reset(); onClose(); };
@@ -69,44 +109,64 @@ export function RateModal({ isOpen, onClose, professor, isLoggedIn, userEmail, u
     setSubmitting(true);
     setError('');
 
+    // Instant synchronous local check (0ms network delay)
+    if (course.trim()) {
+      const courseCheck = checkBlocklists(course.trim());
+      if (courseCheck.flag) {
+        setError(courseCheck.reason ? `Course Name: ${courseCheck.reason}` : 'Course name contains inappropriate language.');
+        setSubmitting(false);
+        return;
+      }
+    }
+
+    if (comment.trim()) {
+      const commentCheck = checkBlocklists(comment.trim());
+      if (commentCheck.flag) {
+        setError(commentCheck.reason || 'Your review contains inappropriate or toxic language. Please revise it to keep the community respectful.');
+        setSubmitting(false);
+        return;
+      }
+    }
+
     const normalizedSubject = normalizeSubject(course);
 
-    const { error: insertError } = await supabase.from('reviews').insert({
-      professor_id: professor.id,
-      user_id: userId || '00000000-0000-0000-0000-000000000000',
-      course_code: normalizedSubject,
-      subject: normalizedSubject,
-      rating,
-      tags: selectedTags,
-      comment: comment.trim(),
-    });
+    try {
+      const response = await fetch('/api/reviews', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          professorId: professor.id,
+          rating,
+          courseCode: course.trim(),
+          courseId: course.trim(),
+          tags: selectedTags,
+          comment: comment.trim(),
+        }),
+      });
 
-    if (insertError) {
-      setError('Failed to submit review. Please try again: ' + insertError.message);
-      setSubmitting(false);
-    } else {
-      // Complementary client-side update for immediate UI reflection
-      try {
-        const { data: profData } = await supabase.from('professors').select('subjects').eq('id', professor.id).single();
-        if (profData) {
-          const currentList = profData.subjects ? profData.subjects.split(',').map((s: string) => s.trim()) : [];
-          if (!currentList.some((s: string) => s.toLowerCase() === normalizedSubject.toLowerCase())) {
-            const updated = currentList.length > 0 ? `${profData.subjects}, ${normalizedSubject}` : normalizedSubject;
-            await supabase.from('professors').update({ subjects: updated }).eq('id', professor.id);
-          }
-        }
-      } catch {
-        // Handled automatically by database trigger if RLS denies client UPDATE
+      const data = await response.json();
+
+      if (!response.ok) {
+        setError(data.error || 'Failed to submit review. Please try again.');
+        setSubmitting(false);
+        return;
       }
 
       setSubmitted(true);
       setSubmitting(false);
-      onSuccess?.(normalizedSubject);
+      onSuccess?.(data.normalizedSubject || normalizedSubject);
+    } catch (err: unknown) {
+      console.error('[RateModal] Submission error:', err);
+      setError('A network error occurred while submitting your review. Please try again.');
+      setSubmitting(false);
     }
   };
 
   const displayRating = hoverRating || rating;
   const ratingLabels = ['', 'Terrible 😞', 'Poor 😕', 'Okay 😐', 'Good 👍', 'Excellent 🌟'];
+
+  // Filter official UMT courses dynamically — searches both name and all aliases
+  const filteredCourses: Course[] = searchCourses(courseSearch);
 
   return (
     <div
@@ -117,6 +177,46 @@ export function RateModal({ isOpen, onClose, professor, isLoggedIn, userEmail, u
       aria-labelledby="rate-modal-title"
     >
       <div className="absolute inset-0 bg-black/70 backdrop-blur-sm"></div>
+
+      {/* Floating Error Toast Notification - Symmetrical & Centered */}
+      {error && (
+        <div
+          role="alert"
+          className="fixed top-6 left-1/2 -translate-x-1/2 z-[300] max-w-lg w-[calc(100%-2.5rem)] bg-[#1a0c0f]/95 border border-red-500/50 text-white p-4 rounded-2xl shadow-[0_12px_40px_-8px_rgba(239,68,68,0.45)] backdrop-blur-xl flex items-start gap-3.5 animate-floating-toast pointer-events-auto"
+        >
+          {/* Warning Icon Badge */}
+          <div className="w-9 h-9 rounded-xl bg-red-500/15 text-red-400 shrink-0 border border-red-500/30 flex items-center justify-center mt-0.5">
+            <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
+            </svg>
+          </div>
+
+          {/* Symmetrical Content Area */}
+          <div className="flex-1 min-w-0 pr-1">
+            <div className="flex items-center gap-2">
+              <span className="font-semibold text-sm text-red-100">Review Blocked</span>
+              <span className="text-[10px] uppercase font-bold tracking-wider px-2 py-0.5 rounded-full bg-red-500/20 text-red-300 border border-red-500/30">
+                Moderation Filter
+              </span>
+            </div>
+            <p className="text-xs text-red-200/90 mt-1 leading-relaxed break-words font-normal">
+              {error}
+            </p>
+          </div>
+
+          {/* Close / Dismiss Button */}
+          <button
+            type="button"
+            onClick={() => setError('')}
+            className="w-7 h-7 rounded-lg text-red-300 hover:text-white hover:bg-white/10 transition-colors flex items-center justify-center shrink-0 -mr-1"
+            aria-label="Dismiss error notification"
+          >
+            <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
+            </svg>
+          </button>
+        </div>
+      )}
 
       <div className="relative bg-[#151f2d] border border-[var(--color-border)] rounded-2xl w-full max-w-xl max-h-[90vh] overflow-y-auto shadow-2xl">
         
@@ -163,15 +263,6 @@ export function RateModal({ isOpen, onClose, professor, isLoggedIn, userEmail, u
             </div>
           ) : (
             <form onSubmit={handleSubmit} className="space-y-6">
-              {error && (
-                <div className="bg-red-900/20 border border-red-800/40 rounded-xl p-3 text-red-400 text-sm flex items-center gap-2">
-                  <svg className="h-4 w-4 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
-                  </svg>
-                  {error}
-                </div>
-              )}
-
               {/* Star Rating */}
               <div>
                 <label className="block text-sm font-semibold text-white mb-2">
@@ -212,10 +303,10 @@ export function RateModal({ isOpen, onClose, professor, isLoggedIn, userEmail, u
                 </div>
               </div>
 
-              {/* Course Taught (Clean single input with auto-formatting feedback) */}
+              {/* Course Taught (Searchable Combobox Dropdown with Custom Entry Fallback) */}
               <div>
                 <div className="flex items-center justify-between mb-2">
-                  <label htmlFor="course-input" className="block text-sm font-semibold text-white">
+                  <label id="course-combobox-label" className="block text-sm font-semibold text-white">
                     Course / Subject Taught <span className="text-red-400">*</span>
                   </label>
                   {suggestedSubject && course.trim() && (
@@ -227,31 +318,175 @@ export function RateModal({ isOpen, onClose, professor, isLoggedIn, userEmail, u
                     </span>
                   )}
                 </div>
-                <input
-                  id="course-input"
-                  type="text"
-                  value={course}
-                  onChange={(e) => setCourse(e.target.value)}
-                  placeholder="e.g. Computer Science, CS, Data Structures, AI, Networks, OOP..."
-                  className="w-full bg-[var(--color-surface)] border border-[var(--color-border)] text-sm rounded-xl px-4 py-2.5 focus:outline-none focus:border-[var(--color-primary)] focus:ring-1 focus:ring-[var(--color-primary)] text-white placeholder-gray-500 transition-all"
-                />
-                {course.trim().length >= 2 && getSuggestedCourses(course, 4).length > 0 && (
-                  <div className="flex items-center gap-1.5 flex-wrap mt-2">
-                    <span className="text-xs text-[var(--color-muted)]">Suggestions:</span>
-                    {getSuggestedCourses(course, 4).map(s => (
-                      <button
-                        key={s}
-                        type="button"
-                        onClick={() => setCourse(s)}
-                        className="text-xs bg-emerald-950/30 hover:bg-emerald-900/50 border border-emerald-800/40 text-emerald-400 px-2.5 py-0.5 rounded-full transition-colors"
+
+                <div className="relative" ref={comboboxRef}>
+                  {/* Combobox Trigger Button */}
+                  <button
+                    type="button"
+                    onClick={() => setIsCourseOpen(!isCourseOpen)}
+                    aria-haspopup="listbox"
+                    aria-expanded={isCourseOpen}
+                    aria-labelledby="course-combobox-label"
+                    className={`w-full bg-[var(--color-surface)] border ${
+                      isCourseOpen
+                        ? 'border-[var(--color-primary)] ring-1 ring-[var(--color-primary)]'
+                        : 'border-[var(--color-border)] hover:border-gray-500'
+                    } rounded-xl px-4 py-2.5 flex items-center justify-between text-left transition-all`}
+                  >
+                    <div className="flex items-center gap-2.5 min-w-0 pr-2">
+                      <svg className="w-4 h-4 text-[var(--color-muted)] shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.253" />
+                      </svg>
+                      {course ? (
+                        <span className="text-white font-medium text-sm truncate">{course}</span>
+                      ) : (
+                        <span className="text-gray-400 text-sm">Select or search course...</span>
+                      )}
+                    </div>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      {course && (
+                        <span
+                          role="button"
+                          tabIndex={0}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setCourse('');
+                            setCourseSearch('');
+                          }}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter' || e.key === ' ') {
+                              e.stopPropagation();
+                              setCourse('');
+                              setCourseSearch('');
+                            }
+                          }}
+                          className="p-1 text-gray-400 hover:text-white rounded hover:bg-white/10 transition-colors cursor-pointer"
+                          aria-label="Clear selected course"
+                        >
+                          <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
+                          </svg>
+                        </span>
+                      )}
+                      <svg
+                        className={`w-4 h-4 text-gray-400 transition-transform duration-200 ${
+                          isCourseOpen ? 'rotate-180 text-[var(--color-primary)]' : ''
+                        }`}
+                        fill="none"
+                        viewBox="0 0 24 24"
+                        stroke="currentColor"
                       >
-                        {s}
-                      </button>
-                    ))}
-                  </div>
-                )}
+                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
+                      </svg>
+                    </div>
+                  </button>
+
+                  {/* Dropdown Menu */}
+                  {isCourseOpen && (
+                    <div
+                      role="listbox"
+                      className="absolute left-0 right-0 top-full mt-2 z-50 bg-[#162232] border border-[var(--color-border)] rounded-xl shadow-2xl overflow-hidden backdrop-blur-xl animate-in fade-in slide-in-from-top-2 duration-150"
+                    >
+                      {/* Sticky Search Header */}
+                      <div className="sticky top-0 bg-[#162232]/98 border-b border-[var(--color-border)] p-2.5 flex items-center gap-2 backdrop-blur-md z-10">
+                        <svg className="w-4 h-4 text-gray-400 shrink-0 ml-1" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
+                        </svg>
+                        <input
+                          ref={searchInputRef}
+                          type="text"
+                          value={courseSearch}
+                          onChange={(e) => setCourseSearch(e.target.value)}
+                          placeholder="Search official UMT catalog (e.g. Database, Calculus)..."
+                          className="w-full bg-transparent text-sm text-white placeholder-gray-500 focus:outline-none py-0.5"
+                        />
+                        {courseSearch && (
+                          <button
+                            type="button"
+                            onClick={() => setCourseSearch('')}
+                            className="p-1 text-gray-400 hover:text-white rounded transition-colors"
+                            aria-label="Clear search"
+                          >
+                            <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
+                            </svg>
+                          </button>
+                        )}
+                      </div>
+
+                      {/* Matching Courses Container */}
+                      <div className="max-h-60 overflow-y-auto divide-y divide-white/5">
+                        {filteredCourses.length > 0 ? (
+                          filteredCourses.map((c) => {
+                            const isSelected = c.name.toLowerCase() === course.toLowerCase();
+                            // Find first matching alias (if search matched via alias, not name)
+                            const q = courseSearch.trim().toLowerCase();
+                            const matchedAlias = q && !c.name.toLowerCase().includes(q)
+                              ? c.aliases.find(a => a.toLowerCase().includes(q))
+                              : null;
+                            return (
+                              <button
+                                key={c.name}
+                                type="button"
+                                onClick={() => {
+                                  setCourse(c.name);
+                                  setIsCourseOpen(false);
+                                  setCourseSearch('');
+                                }}
+                                className={`w-full text-left px-4 py-2.5 text-sm flex items-start justify-between gap-2 transition-colors ${
+                                  isSelected
+                                    ? 'bg-emerald-500/15 text-emerald-300 font-medium'
+                                    : 'text-gray-200 hover:bg-white/5 hover:text-white'
+                                }`}
+                              >
+                                <div className="flex flex-col min-w-0">
+                                  <span className="truncate">{c.name}</span>
+                                  {matchedAlias && (
+                                    <span className="text-[10px] text-emerald-400/70 font-normal mt-0.5 tracking-wide">
+                                      via alias: <strong className="text-emerald-400">{matchedAlias}</strong>
+                                    </span>
+                                  )}
+                                </div>
+                                {isSelected && (
+                                  <svg className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" />
+                                  </svg>
+                                )}
+                              </button>
+                            );
+                          })
+                        ) : (
+                          <div className="px-4 py-4 text-center text-xs text-gray-400">
+                            No official courses matching &quot;{courseSearch}&quot;
+                          </div>
+                        )}
+                      </div>
+
+                      {/* Custom Tag Fallback Option */}
+                      {courseSearch.trim() && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setCourse(courseSearch.trim());
+                            setIsCourseOpen(false);
+                            setCourseSearch('');
+                          }}
+                          className="w-full text-left px-4 py-3 bg-[#111a26] hover:bg-emerald-950/40 border-t border-[var(--color-border)] text-xs text-[var(--color-primary)] font-medium flex items-center gap-2 transition-colors"
+                        >
+                          <svg className="w-4 h-4 text-emerald-400 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v16m8-8H4" />
+                          </svg>
+                          <span className="truncate">
+                            Use custom tag: <strong className="text-white underline">&quot;{courseSearch.trim()}&quot;</strong>
+                          </span>
+                        </button>
+                      )}
+                    </div>
+                  )}
+                </div>
+
                 <p className="text-xs text-[var(--color-muted)] mt-1.5">
-                  Enter abbreviations or full names (e.g. <span className="text-gray-300">CS</span>, <span className="text-gray-300">SE</span>, <span className="text-gray-300">OOP</span>, <span className="text-gray-300">DSA</span>, <span className="text-gray-300">Calculus</span>) — typos and acronyms are auto-accommodated.
+                  Select an official course from the UMT catalog or type to use a custom subject tag.
                 </p>
               </div>
 

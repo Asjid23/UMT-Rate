@@ -2,10 +2,14 @@ import type { Metadata } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "UniTeacherRate – UMT Edition | Rate Your Professors",
-  description:
-    "The official professor rating platform for University of Management and Technology (UMT) students. Search, review, and rate professors from Lahore and Sialkot campuses.",
-  keywords: "UMT, professor rating, UMT reviews, university reviews, Lahore, Sialkot",
+  title: 'UMTRate - Faculty Ratings for UMT',
+  description: 'Rate and review UMT professors securely.',
+  keywords: 'UMT, professor rating, UMT reviews, university reviews, Lahore, Sialkot',
+  icons: {
+    icon: '/icon.png',
+    shortcut: '/icon.png',
+    apple: '/icon.png',
+  },
 };
 
 export default function RootLayout({

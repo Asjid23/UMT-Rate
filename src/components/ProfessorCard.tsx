@@ -1,5 +1,5 @@
 'use client';
-import { useState } from 'react';
+import Link from 'next/link';
 import type { Professor } from '@/lib/supabase';
 
 type ProfessorCardProps = {
@@ -28,17 +28,6 @@ function StarDisplay({ rating, size = 'sm' }: { rating: number; size?: 'sm' | 'm
   );
 }
 
-function RatingBadge({ rating }: { rating: number }) {
-  const color = rating >= 4 ? 'text-emerald-400 bg-emerald-900/30 border-emerald-800/40'
-    : rating >= 2.5 ? 'text-yellow-400 bg-yellow-900/20 border-yellow-800/30'
-    : 'text-red-400 bg-red-900/20 border-red-800/30';
-  return (
-    <span className={`text-lg font-black px-2 py-0.5 rounded-lg border ${color}`}>
-      {rating > 0 ? rating.toFixed(1) : 'N/A'}
-    </span>
-  );
-}
-
 function Avatar({ name, photoUrl }: { name: string; photoUrl?: string }) {
   let cleanName = name.trim();
   const prefixes = ['Dr.', 'Dr', 'Prof.', 'Prof', 'Adv.', 'Adv', 'Ar.', 'Ar', 'Engr.', 'Engr', 'Mr.', 'Mrs.', 'Ms.'];
@@ -51,6 +40,7 @@ function Avatar({ name, photoUrl }: { name: string; photoUrl?: string }) {
   const uiAvatarUrl = `https://ui-avatars.com/api/?name=${encodeURIComponent(cleanName)}&background=10B981&color=fff&bold=true&length=2`;
 
   return (
+    /* eslint-disable-next-line @next/next/no-img-element */
     <img 
       src={photoUrl || uiAvatarUrl} 
       alt={name}
@@ -63,7 +53,7 @@ function Avatar({ name, photoUrl }: { name: string; photoUrl?: string }) {
 }
 
 export function ProfessorCard({ professor, onRate }: ProfessorCardProps) {
-  const { name, school, department, campus, avg_rating = 0, review_count = 0, photo_url, subjects } = professor;
+  const { name, campus, avg_rating = 0, review_count = 0, photo_url, subjects } = professor;
 
   return (
     <div className="bg-[#111827] border border-gray-800 rounded-2xl p-6 flex flex-col items-center justify-between text-center relative card-hover fade-in h-full">
@@ -107,12 +97,12 @@ export function ProfessorCard({ professor, onRate }: ProfessorCardProps) {
 
       {/* Action Buttons */}
       <div className="flex w-full gap-3 mt-auto">
-        <a
+        <Link
           href={`/professor/${professor.id}`}
           className="flex-1 text-center bg-gray-800 hover:bg-gray-700 text-white py-2 rounded-full transition-colors text-sm font-medium border border-gray-700 hover:border-gray-600"
         >
           Profile
-        </a>
+        </Link>
         <button
           id={`rate-btn-${professor.id}`}
           onClick={() => onRate(professor)}

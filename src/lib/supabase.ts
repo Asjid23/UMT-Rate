@@ -1,19 +1,28 @@
-import { createClient } from '@supabase/supabase-js';
+import { createBrowserClient } from '@supabase/ssr';
+
+/**
+ * SUPABASE DASHBOARD CONFIGURATION (required for Google OAuth):
+ *
+ * 1. Authentication → Providers → Google
+ *    - Enable the Google provider
+ *    - Paste your Google Cloud OAuth 2.0 Client ID & Client Secret
+ *    - Get credentials at: https://console.cloud.google.com/apis/credentials
+ *    - Authorised redirect URI (in Google Console): https://<project>.supabase.co/auth/v1/callback
+ *
+ * 2. Authentication → URL Configuration → Redirect URLs
+ *    - Add: http://localhost:3000/auth/callback        ← local dev
+ *    - Add: https://<your-production-domain>/auth/callback ← production
+ */
 
 const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL!;
 const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!;
 
-// Client-side Supabase client (browser)
-export const supabase = createClient(supabaseUrl, supabaseAnonKey);
-
-// Server-side Supabase client (for Server Components / API routes)
-export function createServerSupabaseClient() {
-  return createClient(supabaseUrl, supabaseAnonKey, {
-    auth: {
-      persistSession: false,
-    },
-  });
-}
+/**
+ * Single browser Supabase client — reads/writes session via cookies.
+ * Using createBrowserClient from @supabase/ssr ensures the session set
+ * by the /auth/callback route handler is automatically picked up.
+ */
+export const supabase = createBrowserClient(supabaseUrl, supabaseAnonKey);
 
 // Database Types
 export type Professor = {
@@ -32,7 +41,7 @@ export type Professor = {
 export type Review = {
   id: string;
   professor_id: string;
-  user_id: string;
+  user_id?: string;
   course_code: string;
   subject?: string;
   rating: number;

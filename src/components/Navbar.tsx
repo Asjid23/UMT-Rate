@@ -2,6 +2,7 @@
 
 import { useState, useCallback, useRef, useEffect } from 'react';
 import Link from 'next/link';
+import Logo from '@/components/Logo';
 
 type NavbarProps = {
   onSearch: (query: string) => void;
@@ -52,14 +53,8 @@ export function Navbar({ onSearch, onCampusChange, onSchoolChange, onSubjectChan
       <div className="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
         
         {/* Logo */}
-        <Link href="/" className="flex items-center space-x-2 shrink-0">
-          <div className="w-8 h-8 bg-[var(--color-primary)] rounded-lg flex items-center justify-center">
-            <span className="text-gray-900 font-black text-sm">U</span>
-          </div>
-          <div className="hidden sm:block">
-            <span className="text-white font-bold text-lg tracking-tight">UniTeacherRate</span>
-            <span className="ml-1 text-[10px] font-semibold text-[var(--color-primary)] bg-emerald-900/30 px-1.5 py-0.5 rounded-full border border-emerald-800/50">UMT Edition</span>
-          </div>
+        <Link href="/" className="shrink-0 hover:opacity-95 transition-opacity">
+          <Logo />
         </Link>
 
         {/* Search Bar */}

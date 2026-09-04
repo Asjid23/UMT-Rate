@@ -51,7 +51,7 @@ BEGIN
 
     RETURN NEW;
 END;
-$$ LANGUAGE plpgsql SECURITY DEFINER;
+$$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp;
 
 -- 4. Attach trigger to reviews table (fires after every review insertion)
 DROP TRIGGER IF EXISTS trigger_append_subject ON reviews;
@@ -59,3 +59,81 @@ CREATE TRIGGER trigger_append_subject
 AFTER INSERT ON reviews
 FOR EACH ROW
 EXECUTE FUNCTION append_professor_subject();
+
+-- ==============================================================================
+-- 5. PRODUCTION SECURITY & ROW LEVEL SECURITY (RLS) HARDENING
+-- ==============================================================================
+
+-- A. Enable RLS on both tables
+ALTER TABLE professors ENABLE ROW LEVEL SECURITY;
+ALTER TABLE reviews ENABLE ROW LEVEL SECURITY;
+
+-- B. Professors: Public Read-Only, strictly no public INSERT/UPDATE/DELETE
+DROP POLICY IF EXISTS "Professors public read" ON professors;
+CREATE POLICY "Professors public read" ON professors
+    FOR SELECT USING (true);
+
+-- C. Reviews: Public Read (allows students to view reviews)
+DROP POLICY IF EXISTS "Reviews public read" ON reviews;
+CREATE POLICY "Reviews public read" ON reviews
+    FOR SELECT USING (true);
+
+-- D. Reviews: Authenticated UMT students INSERT only (must match auth.uid and UMT domain)
+DROP POLICY IF EXISTS "Reviews student insert" ON reviews;
+CREATE POLICY "Reviews student insert" ON reviews
+    FOR INSERT WITH CHECK (
+        auth.role() = 'authenticated' AND
+        auth.uid() = user_id AND (
+            auth.jwt() ->> 'email' LIKE '%@umt.edu.pk' OR
+            auth.jwt() ->> 'email' LIKE '%@my.umt.edu.pk'
+        )
+    );
+
+-- E. Reviews: Strictly deny all direct client UPDATE and DELETE
+DROP POLICY IF EXISTS "Reviews client update" ON reviews;
+DROP POLICY IF EXISTS "Reviews client delete" ON reviews;
+
+-- F. Prevent Astroturfing per Course: Allow multiple reviews for same professor only across different courses
+-- 1. Ensure course_id column exists (mirrored to course_code for compatibility)
+ALTER TABLE reviews ADD COLUMN IF NOT EXISTS course_id TEXT;
+UPDATE reviews SET course_id = course_code WHERE course_id IS NULL;
+
+-- 2. Drop the single-review-per-professor constraint
+ALTER TABLE reviews DROP CONSTRAINT IF EXISTS unique_user_professor_review;
+ALTER TABLE reviews DROP CONSTRAINT IF EXISTS unique_user_professor_course_review;
+
+-- 3. Add composite constraint enforcing uniqueness on (user_id, professor_id, course_code)
+ALTER TABLE reviews ADD CONSTRAINT unique_user_professor_course_review UNIQUE (user_id, professor_id, course_code);
+
+-- G. Restrict Auth Registration to UMT domain at database root
+CREATE OR REPLACE FUNCTION public.check_umt_email_domain()
+RETURNS TRIGGER AS $$
+BEGIN
+    IF NEW.email NOT LIKE '%@umt.edu.pk' AND NEW.email NOT LIKE '%@my.umt.edu.pk' THEN
+        RAISE EXCEPTION 'Registration restricted to official @umt.edu.pk and @my.umt.edu.pk accounts only.';
+    END IF;
+    RETURN NEW;
+END;
+$$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp;
+
+DROP TRIGGER IF EXISTS tr_check_umt_email ON auth.users;
+CREATE TRIGGER tr_check_umt_email
+BEFORE INSERT ON auth.users
+FOR EACH ROW EXECUTE FUNCTION public.check_umt_email_domain();
+
+-- ==============================================================================
+-- 6. RESET & CLEAN UP MOCK / TEST DATA
+-- ==============================================================================
+
+-- A. Delete test reviews for "Civics", "Artificial Intelligence", and "Digital Logic Design"
+DELETE FROM reviews 
+WHERE course_code ILIKE '%Civics%'
+   OR subject ILIKE '%Civics%'
+   OR course_code ILIKE '%Artificial Intelligence%'
+   OR subject ILIKE '%Artificial Intelligence%'
+   OR course_code ILIKE '%Digital Logic Design%'
+   OR subject ILIKE '%Digital Logic Design%';
+
+-- B. Reset all static subjects from professors so course tags are purely dynamic
+UPDATE professors SET subjects = NULL;
+

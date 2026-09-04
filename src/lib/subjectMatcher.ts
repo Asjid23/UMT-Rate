@@ -499,7 +499,7 @@ export function normalizeSubject(input: string): string {
   // 6. Token-level fuzzy matching for multi-word misspellings (e.g., "computr scince", "data structurs")
   const inputWords = clean.split(" ").filter(w => w.length > 2);
   if (inputWords.length > 0) {
-    for (const [standardName, aliases] of Object.entries(UMT_COURSES_CATALOG)) {
+    for (const standardName of Object.keys(UMT_COURSES_CATALOG)) {
       const stdWords = standardName.toLowerCase().split(" ").filter(w => w.length > 2);
       let matchedCount = 0;
 

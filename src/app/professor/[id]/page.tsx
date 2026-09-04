@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, use } from 'react';
+import { useState, useEffect, useCallback, use } from 'react';
 import { supabase } from '@/lib/supabase';
 import { StarDisplay } from '@/components/ProfessorCard';
 import { ReviewCard } from '@/components/ReviewCard';
@@ -9,6 +9,7 @@ import { AuthModal } from '@/components/AuthModal';
 import { Navbar } from '@/components/Navbar';
 import Link from 'next/link';
 import type { Professor, Review } from '@/lib/supabase';
+import type { Session } from '@supabase/supabase-js';
 
 export default function ProfessorProfilePage({ params }: { params: Promise<{ id: string }> }) {
   const resolvedParams = use(params);
@@ -22,29 +23,110 @@ export default function ProfessorProfilePage({ params }: { params: Promise<{ id:
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [isLoggedIn, setIsLoggedIn] = useState(false);
   const [userEmail, setUserEmail] = useState('');
+  const [userId, setUserId] = useState('');
   const [imageError, setImageError] = useState(false);
 
-  const loadData = async () => {
+  const refreshData = useCallback(async () => {
+    if (!professorId) return;
     const [{ data: prof }, { data: revs }] = await Promise.all([
       supabase.from('professors').select('*').eq('id', professorId).single(),
-      supabase.from('reviews').select('*').eq('professor_id', professorId),
+      supabase
+        .from('reviews')
+        .select('id, professor_id, course_code, subject, rating, tags, comment, created_at')
+        .eq('professor_id', professorId),
     ]);
-    setProfessor(prof || null);
-    
+    const activeCourseSet = new Set<string>();
+    (revs || []).forEach((r: Review) => {
+      const course = (r.subject || r.course_code || '').trim();
+      if (course) activeCourseSet.add(course);
+    });
+    const dynamicSubjects = Array.from(activeCourseSet).join(', ');
+
     const avgRating = revs && revs.length > 0
       ? Math.round((revs.reduce((s: number, r: Review) => s + r.rating, 0) / revs.length) * 10) / 10
       : 0;
     
     if (prof) {
-      setProfessor({ ...prof, avg_rating: avgRating, review_count: revs?.length || 0 });
+      setProfessor({
+        ...prof,
+        subjects: dynamicSubjects || undefined,
+        avg_rating: avgRating,
+        review_count: revs?.length || 0,
+      });
     }
     setReviews(revs || []);
-    setLoading(false);
-  };
+  }, [professorId]);
 
   useEffect(() => {
-    loadData();
+    let active = true;
+
+    async function fetchData() {
+      if (!professorId) return;
+      const [{ data: prof }, { data: revs }] = await Promise.all([
+        supabase.from('professors').select('*').eq('id', professorId).single(),
+        supabase
+          .from('reviews')
+          .select('id, professor_id, course_code, subject, rating, tags, comment, created_at')
+          .eq('professor_id', professorId),
+      ]);
+
+      if (!active) return;
+
+      const activeCourseSet = new Set<string>();
+      (revs || []).forEach((r: Review) => {
+        const course = (r.subject || r.course_code || '').trim();
+        if (course) activeCourseSet.add(course);
+      });
+      const dynamicSubjects = Array.from(activeCourseSet).join(', ');
+
+      const avgRating = revs && revs.length > 0
+        ? Math.round((revs.reduce((s: number, r: Review) => s + r.rating, 0) / revs.length) * 10) / 10
+        : 0;
+      
+      if (prof) {
+        setProfessor({
+          ...prof,
+          subjects: dynamicSubjects || undefined,
+          avg_rating: avgRating,
+          review_count: revs?.length || 0,
+        });
+      }
+      setReviews(revs || []);
+      setLoading(false);
+    }
+
+    fetchData();
+
+    return () => {
+      active = false;
+    };
   }, [professorId]);
+
+  useEffect(() => {
+    // Check existing session
+    supabase.auth.getSession().then(({ data: { session } }: { data: { session: Session | null } }) => {
+      if (session?.user) {
+        setIsLoggedIn(true);
+        setUserEmail(session.user.email ?? '');
+        setUserId(session.user.id);
+      }
+    });
+
+    // Listen for auth state changes
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event: string, session: Session | null) => {
+      if (session?.user) {
+        setIsLoggedIn(true);
+        setUserEmail(session.user.email ?? '');
+        setUserId(session.user.id);
+      } else {
+        setIsLoggedIn(false);
+        setUserEmail('');
+        setUserId('');
+      }
+    });
+
+    return () => subscription.unsubscribe();
+  }, []);
 
   const sortedReviews = [...reviews].sort((a, b) =>
     sortOrder === 'highest' ? b.rating - a.rating : new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
@@ -104,7 +186,12 @@ export default function ProfessorProfilePage({ params }: { params: Promise<{ id:
         onSearch={() => {}} onCampusChange={() => {}} onSchoolChange={() => {}}
         isLoggedIn={isLoggedIn} userEmail={userEmail}
         onSignIn={() => setAuthModalOpen(true)}
-        onSignOut={() => { setIsLoggedIn(false); setUserEmail(''); }}
+        onSignOut={async () => {
+          await supabase.auth.signOut();
+          setIsLoggedIn(false);
+          setUserEmail('');
+          setUserId('');
+        }}
       />
 
       <main className="max-w-5xl mx-auto px-4 sm:px-6 py-8">
@@ -121,6 +208,7 @@ export default function ProfessorProfilePage({ params }: { params: Promise<{ id:
           <div className="p-6 sm:p-8 flex flex-col sm:flex-row items-center sm:items-start gap-6">
             <div className="w-28 h-28 rounded-2xl overflow-hidden border-4 border-gray-700 bg-[#10B981] shrink-0">
               {(professor.photo_url && !imageError) ? (
+                /* eslint-disable-next-line @next/next/no-img-element */
                 <img 
                   src={professor.photo_url} 
                   alt={professor.name} 
@@ -128,6 +216,7 @@ export default function ProfessorProfilePage({ params }: { params: Promise<{ id:
                   className="w-full h-full object-cover" 
                 />
               ) : (
+                /* eslint-disable-next-line @next/next/no-img-element */
                 <img 
                   src={uiAvatarUrl} 
                   alt={cleanName} 
@@ -231,10 +320,10 @@ export default function ProfessorProfilePage({ params }: { params: Promise<{ id:
         professor={professor}
         isLoggedIn={isLoggedIn}
         userEmail={userEmail}
-        userId={undefined}
+        userId={userId}
         onRequireAuth={() => { setRateModalOpen(false); setAuthModalOpen(true); }}
         onSuccess={() => {
-          loadData();
+          refreshData();
         }}
       />
     </div>

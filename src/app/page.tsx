@@ -1,12 +1,14 @@
 'use client';
 
-import { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect, useMemo, Suspense } from 'react';
+import { useSearchParams } from 'next/navigation';
 import { Navbar } from '@/components/Navbar';
 import { ProfessorCard } from '@/components/ProfessorCard';
 import { AuthModal } from '@/components/AuthModal';
 import { RateModal } from '@/components/RateModal';
 import { supabase } from '@/lib/supabase';
 import type { Professor } from '@/lib/supabase';
+import type { Session } from '@supabase/supabase-js';
 import { normalizeSubject } from '@/lib/subjectMatcher';
 
 const ITEMS_PER_PAGE = 12;
@@ -38,7 +40,10 @@ function SkeletonCard() {
   );
 }
 
-export default function HomePage() {
+// Subjects hidden from the filter dropdown (still stored on professors/reviews)
+const HIDDEN_SUBJECTS = new Set(['Civics', 'Professional Practices']);
+
+function HomePageInner() {
   const [professors, setProfessors] = useState<Professor[]>([]);
   const [loading, setLoading] = useState(true);
   const [dbError, setDbError] = useState('');
@@ -51,11 +56,48 @@ export default function HomePage() {
 
   const [isLoggedIn, setIsLoggedIn] = useState(false);
   const [userEmail, setUserEmail] = useState('');
-  const [userId] = useState('00000000-0000-0000-0000-000000000001');
+  const [userId, setUserId] = useState('');
 
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [rateModalOpen, setRateModalOpen] = useState(false);
   const [selectedProfessor, setSelectedProfessor] = useState<Professor | null>(null);
+
+  // Read ?error=domain_restricted or ?error=oauth_failed from URL
+  const searchParams = useSearchParams();
+  const [errorDismissed, setErrorDismissed] = useState(false);
+  const errorParam = searchParams.get('error');
+  const domainError = !errorDismissed && errorParam === 'domain_restricted';
+  const oauthError = !errorDismissed && errorParam === 'oauth_failed';
+
+  // Subscribe to real Supabase auth session
+  useEffect(() => {
+    // Check existing session on mount
+    supabase.auth.getSession().then(({ data: { session } }: { data: { session: Session | null } }) => {
+      if (session?.user) {
+        setIsLoggedIn(true);
+        setUserEmail(session.user.email ?? '');
+        setUserId(session.user.id);
+      }
+    });
+
+    // Listen for sign-in / sign-out events
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event: string, session: Session | null) => {
+      if (session?.user) {
+        setIsLoggedIn(true);
+        setUserEmail(session.user.email ?? '');
+        setUserId(session.user.id);
+        // If user just signed in and was waiting to rate, open the rate modal
+        if (selectedProfessor) setRateModalOpen(true);
+      } else {
+        setIsLoggedIn(false);
+        setUserEmail('');
+        setUserId('');
+      }
+    });
+
+    return () => subscription.unsubscribe();
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   // Fetch professors from Supabase
   useEffect(() => {
@@ -68,31 +110,41 @@ export default function HomePage() {
         .select('*')
         .order('name');
 
-      
-
       if (error) {
         setDbError(error.message);
         setLoading(false);
         return;
       }
 
-      // Fetch average ratings
+      // Fetch published reviews to dynamically derive average ratings AND active course tags
       const { data: reviewData } = await supabase
         .from('reviews')
-        .select('professor_id, rating');
+        .select('professor_id, rating, course_code, subject');
 
       const ratingMap: Record<string, { sum: number; count: number }> = {};
-      (reviewData || []).forEach((r: { professor_id: string; rating: number }) => {
+      const courseMap: Record<string, Set<string>> = {};
+
+      (reviewData || []).forEach((r: { professor_id: string; rating: number; course_code?: string; subject?: string }) => {
         if (!ratingMap[r.professor_id]) ratingMap[r.professor_id] = { sum: 0, count: 0 };
         ratingMap[r.professor_id].sum += r.rating;
         ratingMap[r.professor_id].count += 1;
+
+        const courseName = (r.subject || r.course_code || '').trim();
+        if (courseName) {
+          if (!courseMap[r.professor_id]) courseMap[r.professor_id] = new Set();
+          courseMap[r.professor_id].add(courseName);
+        }
       });
 
-      const enriched: Professor[] = (data || []).map((p: Professor) => ({
-        ...p,
-        avg_rating: ratingMap[p.id] ? Math.round((ratingMap[p.id].sum / ratingMap[p.id].count) * 10) / 10 : 0,
-        review_count: ratingMap[p.id]?.count || 0,
-      }));
+      const enriched: Professor[] = (data || []).map((p: Professor) => {
+        const dynamicCourses = courseMap[p.id] ? Array.from(courseMap[p.id]).join(', ') : '';
+        return {
+          ...p,
+          subjects: dynamicCourses || undefined,
+          avg_rating: ratingMap[p.id] ? Math.round((ratingMap[p.id].sum / ratingMap[p.id].count) * 10) / 10 : 0,
+          review_count: ratingMap[p.id]?.count || 0,
+        };
+      });
 
       setProfessors(enriched);
       setLoading(false);
@@ -101,14 +153,14 @@ export default function HomePage() {
     loadProfessors();
   }, []);
 
-  // Extract unique subjects
+  // Extract unique subjects (excluding hidden ones)
   const uniqueSubjects = useMemo(() => {
     const subs = new Set<string>();
     professors.forEach(p => {
       if (p.subjects) {
         p.subjects.split(',').forEach(s => {
           const trimmed = s.trim();
-          if (trimmed) subs.add(trimmed);
+          if (trimmed && !HIDDEN_SUBJECTS.has(trimmed)) subs.add(trimmed);
         });
       }
     });
@@ -158,11 +210,11 @@ export default function HomePage() {
     }
   };
 
-  const handleAuthSuccess = (email: string) => {
-    setIsLoggedIn(true);
-    setUserEmail(email);
-    setAuthModalOpen(false);
-    if (selectedProfessor) setRateModalOpen(true);
+  const handleSignOut = async () => {
+    await supabase.auth.signOut();
+    setIsLoggedIn(false);
+    setUserEmail('');
+    setUserId('');
   };
 
   return (
@@ -176,7 +228,7 @@ export default function HomePage() {
         isLoggedIn={isLoggedIn}
         userEmail={userEmail}
         onSignIn={() => setAuthModalOpen(true)}
-        onSignOut={() => { setIsLoggedIn(false); setUserEmail(''); }}
+        onSignOut={handleSignOut}
       />
 
       <main>
@@ -258,7 +310,7 @@ export default function HomePage() {
                 </svg>
                 Database Setup Required
               </h3>
-              <p className="text-[var(--color-muted)] text-sm mb-4">The database tables haven't been created yet. Please:</p>
+              <p className="text-[var(--color-muted)] text-sm mb-4">The database tables haven&apos;t been created yet. Please:</p>
               <ol className="text-sm text-gray-300 space-y-2 list-decimal list-inside">
                 <li>Open your <a href="https://supabase.com/dashboard" target="_blank" rel="noopener noreferrer" className="text-[var(--color-primary)] hover:underline">Supabase Dashboard</a> → SQL Editor</li>
                 <li>Run the SQL schema below to create the tables</li>
@@ -360,9 +412,16 @@ CREATE POLICY "authenticated_insert_reviews" ON reviews FOR INSERT WITH CHECK (t
 
       {/* Modals */}
       <AuthModal
-        isOpen={authModalOpen}
-        onClose={() => setAuthModalOpen(false)}
-        onSuccess={handleAuthSuccess}
+        isOpen={authModalOpen || domainError || oauthError}
+        onClose={() => {
+          setAuthModalOpen(false);
+          setErrorDismissed(true);
+          if (typeof window !== 'undefined' && window.location.search) {
+            window.history.replaceState({}, '', window.location.pathname);
+          }
+        }}
+        domainError={domainError}
+        oauthError={oauthError}
       />
       <RateModal
         isOpen={rateModalOpen}
@@ -390,3 +449,13 @@ CREATE POLICY "authenticated_insert_reviews" ON reviews FOR INSERT WITH CHECK (t
     </div>
   );
 }
+
+// Suspense wrapper required for useSearchParams() in Next.js App Router
+export default function HomePage() {
+  return (
+    <Suspense fallback={null}>
+      <HomePageInner />
+    </Suspense>
+  );
+}
+
