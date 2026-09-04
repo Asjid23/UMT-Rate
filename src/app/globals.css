@@ -1,0 +1,100 @@
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&display=swap');
+@import "tailwindcss";
+
+@theme {
+  --color-background: #111827;
+  --color-surface: #1f2937;
+  --color-surface-hover: #263548;
+  --color-border: #374151;
+  --color-primary: #10b981;
+  --color-primary-hover: #059669;
+  --color-danger: #ef4444;
+  --color-text: #f9fafb;
+  --color-muted: #9ca3af;
+}
+
+@layer base {
+  *, *::before, *::after {
+    box-sizing: border-box;
+  }
+
+  body {
+    font-family: 'Inter', sans-serif;
+    background-color: var(--color-background);
+    color: var(--color-text);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  /* Custom scrollbar */
+  ::-webkit-scrollbar { width: 6px; }
+  ::-webkit-scrollbar-track { background: #111827; }
+  ::-webkit-scrollbar-thumb { background: #374151; border-radius: 3px; }
+  ::-webkit-scrollbar-thumb:hover { background: #10b981; }
+
+  /* Smooth select styling */
+  select {
+    -webkit-appearance: none;
+    appearance: none;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' fill='none' viewBox='0 0 24 24' stroke='%239ca3af'%3E%3Cpath stroke-linecap='round' stroke-linejoin='round' stroke-width='2' d='M19 9l-7 7-7-7'/%3E%3C/svg%3E");
+    background-repeat: no-repeat;
+    background-position: right 8px center;
+    background-size: 14px;
+    padding-right: 28px !important;
+    color: #f9fafb;
+  }
+
+  option {
+    background-color: #1f2937;
+    color: #f9fafb;
+  }
+}
+
+@layer utilities {
+  @keyframes fadeInUp {
+    from { opacity: 0; transform: translateY(16px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+
+  @keyframes shimmer {
+    0% { background-position: -200% 0; }
+    100% { background-position: 200% 0; }
+  }
+}
+
+@layer components {
+  /* Glow effects */
+  .glow-primary { box-shadow: 0 0 20px rgba(16, 185, 129, 0.25); }
+  .glow-primary-lg { box-shadow: 0 0 40px rgba(16, 185, 129, 0.35); }
+
+  /* Card hover animation */
+  .card-hover {
+    transition: transform 0.2s ease, box-shadow 0.2s ease;
+  }
+  .card-hover:hover {
+    transform: translateY(-4px);
+    box-shadow: 0 12px 40px rgba(0,0,0,0.4), 0 0 20px rgba(16,185,129,0.1);
+  }
+
+  /* Star rating animation */
+  .star-btn {
+    transition: transform 0.1s ease;
+  }
+  .star-btn:hover { transform: scale(1.2); }
+
+  /* Tag chip */
+  .tag-chip {
+    transition: background-color 0.15s, border-color 0.15s, color 0.15s;
+  }
+
+  /* Fade in animation */
+  .fade-in { animation: fadeInUp 0.4s ease forwards; }
+
+  /* Shimmer loading skeleton */
+  .skeleton {
+    background: linear-gradient(90deg, #1f2937 25%, #263548 50%, #1f2937 75%);
+    background-size: 200% 100%;
+    animation: shimmer 1.5s infinite;
+    border-radius: 8px;
+  }
+}
