@@ -1,6 +1,6 @@
 'use client';
 import { useState, useEffect, useRef } from 'react';
-import type { Professor } from '@/lib/supabase';
+import { isUmtEmail, type Professor } from '@/lib/supabase';
 import { normalizeSubject } from '@/lib/subjectMatcher';
 import { checkBlocklists } from '@/lib/moderateText';
 import { searchCourses, type Course } from '@/data/umtCourses';
@@ -97,13 +97,8 @@ export function RateModal({ isOpen, onClose, professor, isLoggedIn, userEmail, o
       return;
     }
 
-    const normalizedEmail = (userEmail || '').toLowerCase().trim();
-    const isAllowedDomain =
-      normalizedEmail.endsWith('@umt.edu.pk') ||
-      normalizedEmail.endsWith('@my.umt.edu.pk');
-
-    if (!isAllowedDomain) {
-      setError('Only official UMT email addresses (@umt.edu.pk or @my.umt.edu.pk) can submit reviews.');
+    if (!isUmtEmail(userEmail)) {
+      setError('Only official UMT email addresses (*.umt.edu.pk) can submit reviews.');
       return;
     }
 

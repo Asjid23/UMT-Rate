@@ -24,6 +24,23 @@ const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!;
  */
 export const supabase = createBrowserClient(supabaseUrl, supabaseAnonKey);
 
+/**
+ * Verifies if an email belongs to any official University of Management and Technology (UMT) domain.
+ * Supports:
+ * - @umt.edu.pk (Faculty / Staff / General)
+ * - @my.umt.edu.pk (Students)
+ * - @skt.umt.edu.pk (Sialkot Campus)
+ * - Any official UMT subdomain (*.umt.edu.pk)
+ */
+export function isUmtEmail(email?: string | null): boolean {
+  if (!email || typeof email !== 'string') return false;
+  const clean = email.toLowerCase().trim();
+  if (!clean.includes('@')) return false;
+  const domain = clean.split('@')[1];
+  if (!domain) return false;
+  return domain === 'umt.edu.pk' || domain.endsWith('.umt.edu.pk');
+}
+
 // Database Types
 export type Professor = {
   id: string;

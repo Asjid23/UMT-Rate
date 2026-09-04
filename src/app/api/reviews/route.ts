@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { createClient, createAdminClient } from '@/lib/supabaseServer';
 import { checkBlocklists } from '@/lib/moderateText';
 import { normalizeSubject } from '@/lib/subjectMatcher';
+import { isUmtEmail } from '@/lib/supabase';
 
 export async function POST(request: Request) {
   try {
@@ -21,14 +22,11 @@ export async function POST(request: Request) {
     }
 
     // 2. Enforce official UMT domain
-    const userEmail = (user.email || '').toLowerCase().trim();
-    const isAllowedDomain =
-      userEmail.endsWith('@umt.edu.pk') ||
-      userEmail.endsWith('@my.umt.edu.pk');
+    const userEmail = (user.email || user.user_metadata?.email || '').toLowerCase().trim();
 
-    if (!isAllowedDomain) {
+    if (!isUmtEmail(userEmail)) {
       return NextResponse.json(
-        { error: 'Access restricted: Only verified @umt.edu.pk and @my.umt.edu.pk accounts can submit reviews.' },
+        { error: 'Access restricted: Only verified UMT accounts (*.umt.edu.pk) can submit reviews.' },
         { status: 403 }
       );
     }

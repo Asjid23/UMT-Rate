@@ -7,13 +7,15 @@ type AuthModalProps = {
   onClose: () => void;
   /** @deprecated Session is now established via OAuth redirect — this is kept for API compat */
   onSuccess?: (email: string) => void;
-  /** Pass '?error=domain_restricted' from URL to show the domain rejection banner */
+  /** Pass '?error=domain_restricted' or '?error=unauthorized_domain' from URL to show the domain rejection banner */
   domainError?: boolean;
   /** Pass '?error=oauth_failed' from URL to show the authentication failure banner */
   oauthError?: boolean;
+  /** Optional error message detail from OAuth callback */
+  oauthErrorMsg?: string;
 };
 
-export function AuthModal({ isOpen, onClose, domainError = false, oauthError = false }: AuthModalProps) {
+export function AuthModal({ isOpen, onClose, domainError = false, oauthError = false, oauthErrorMsg = '' }: AuthModalProps) {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
 
@@ -96,7 +98,7 @@ export function AuthModal({ isOpen, onClose, domainError = false, oauthError = f
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 9v2m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
               </svg>
               <p className="text-xs text-red-300">
-                Access is strictly restricted to official UMT accounts (<strong className="text-white">@umt.edu.pk</strong> and <strong className="text-white">@my.umt.edu.pk</strong>). Personal or non-UMT accounts are not permitted.
+                Access is strictly restricted to official UMT accounts (<strong className="text-white">*.umt.edu.pk</strong>). Personal or non-UMT accounts are not permitted.
               </p>
             </div>
           )}
@@ -107,7 +109,9 @@ export function AuthModal({ isOpen, onClose, domainError = false, oauthError = f
               <svg className="h-4 w-4 text-red-400 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 9v2m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
               </svg>
-              <p className="text-xs text-red-300">Authentication failed or was cancelled. Please try again.</p>
+              <p className="text-xs text-red-300">
+                {oauthErrorMsg || 'Authentication failed or was cancelled. Please try again.'}
+              </p>
             </div>
           )}
 
@@ -169,8 +173,7 @@ export function AuthModal({ isOpen, onClose, domainError = false, oauthError = f
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z" />
             </svg>
             <p className="text-xs text-[var(--color-muted)]">
-              Access restricted to <strong className="text-gray-300">@umt.edu.pk</strong> and{' '}
-              <strong className="text-gray-300">@my.umt.edu.pk</strong> accounts. All reviews are posted completely anonymously.
+              Access restricted to official UMT accounts (<strong className="text-gray-300">*.umt.edu.pk</strong>). All reviews are posted completely anonymously.
             </p>
           </div>
         </div>

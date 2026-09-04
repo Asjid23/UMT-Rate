@@ -68,6 +68,7 @@ function HomePageInner() {
   const errorParam = searchParams.get('error');
   const domainError = !errorDismissed && (errorParam === 'domain_restricted' || errorParam === 'unauthorized_domain');
   const oauthError = !errorDismissed && errorParam === 'oauth_failed';
+  const oauthErrorMsg = !errorDismissed && oauthError ? (searchParams.get('error_description') || searchParams.get('desc') || '') : '';
 
   // Subscribe to real Supabase auth session
   useEffect(() => {
@@ -422,6 +423,7 @@ CREATE POLICY "authenticated_insert_reviews" ON reviews FOR INSERT WITH CHECK (t
         }}
         domainError={domainError}
         oauthError={oauthError}
+        oauthErrorMsg={oauthErrorMsg}
       />
       <RateModal
         isOpen={rateModalOpen}
