@@ -66,7 +66,7 @@ function HomePageInner() {
   const searchParams = useSearchParams();
   const [errorDismissed, setErrorDismissed] = useState(false);
   const errorParam = searchParams.get('error');
-  const domainError = !errorDismissed && errorParam === 'domain_restricted';
+  const domainError = !errorDismissed && (errorParam === 'domain_restricted' || errorParam === 'unauthorized_domain');
   const oauthError = !errorDismissed && errorParam === 'oauth_failed';
 
   // Subscribe to real Supabase auth session

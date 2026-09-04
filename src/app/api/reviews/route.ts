@@ -21,11 +21,12 @@ export async function POST(request: Request) {
     }
 
     // 2. Enforce official UMT domain
-    const email = (user.email || '').toLowerCase();
-    const isUmtEmail =
-      email.endsWith('@umt.edu.pk') || email.endsWith('@my.umt.edu.pk');
+    const userEmail = (user.email || '').toLowerCase().trim();
+    const isAllowedDomain =
+      userEmail.endsWith('@umt.edu.pk') ||
+      userEmail.endsWith('@my.umt.edu.pk');
 
-    if (!isUmtEmail) {
+    if (!isAllowedDomain) {
       return NextResponse.json(
         { error: 'Access restricted: Only verified @umt.edu.pk and @my.umt.edu.pk accounts can submit reviews.' },
         { status: 403 }

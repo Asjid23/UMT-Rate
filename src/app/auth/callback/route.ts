@@ -69,15 +69,15 @@ export async function GET(request: Request) {
     return NextResponse.redirect(new URL('/?error=oauth_failed', origin));
   }
 
-  const email = data.user.email.toLowerCase();
-  const isUMTEmail =
-    email.endsWith('@umt.edu.pk') ||
-    email.endsWith('@my.umt.edu.pk');
+  const userEmail = data.user.email?.toLowerCase().trim() || '';
+  const isAllowedDomain =
+    userEmail.endsWith('@umt.edu.pk') ||
+    userEmail.endsWith('@my.umt.edu.pk');
 
-  if (!isUMTEmail) {
-    // Kill the session immediately for non-UMT accounts
+  if (!isAllowedDomain) {
+    // Reject non-UMT emails
     await supabase.auth.signOut();
-    return NextResponse.redirect(new URL('/?error=domain_restricted', origin));
+    return NextResponse.redirect(new URL('/?error=unauthorized_domain', origin));
   }
 
   // Valid UMT account — safely redirect to intended relative destination

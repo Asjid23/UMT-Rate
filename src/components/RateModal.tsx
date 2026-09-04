@@ -97,9 +97,13 @@ export function RateModal({ isOpen, onClose, professor, isLoggedIn, userEmail, o
       return;
     }
 
-    const isUmtEmail = userEmail?.endsWith('@umt.edu.pk') || userEmail?.endsWith('@my.umt.edu.pk');
-    if (!isUmtEmail) {
-      setError('Only UMT email addresses (@umt.edu.pk or @my.umt.edu.pk) can submit reviews.');
+    const normalizedEmail = (userEmail || '').toLowerCase().trim();
+    const isAllowedDomain =
+      normalizedEmail.endsWith('@umt.edu.pk') ||
+      normalizedEmail.endsWith('@my.umt.edu.pk');
+
+    if (!isAllowedDomain) {
+      setError('Only official UMT email addresses (@umt.edu.pk or @my.umt.edu.pk) can submit reviews.');
       return;
     }
 

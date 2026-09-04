@@ -84,8 +84,8 @@ CREATE POLICY "Reviews student insert" ON reviews
     FOR INSERT WITH CHECK (
         auth.role() = 'authenticated' AND
         auth.uid() = user_id AND (
-            auth.jwt() ->> 'email' LIKE '%@umt.edu.pk' OR
-            auth.jwt() ->> 'email' LIKE '%@my.umt.edu.pk'
+            LOWER(auth.jwt() ->> 'email') LIKE '%@umt.edu.pk' OR
+            LOWER(auth.jwt() ->> 'email') LIKE '%@my.umt.edu.pk'
         )
     );
 
@@ -109,7 +109,7 @@ ALTER TABLE reviews ADD CONSTRAINT unique_user_professor_course_review UNIQUE (u
 CREATE OR REPLACE FUNCTION public.check_umt_email_domain()
 RETURNS TRIGGER AS $$
 BEGIN
-    IF NEW.email NOT LIKE '%@umt.edu.pk' AND NEW.email NOT LIKE '%@my.umt.edu.pk' THEN
+    IF LOWER(NEW.email) NOT LIKE '%@umt.edu.pk' AND LOWER(NEW.email) NOT LIKE '%@my.umt.edu.pk' THEN
         RAISE EXCEPTION 'Registration restricted to official @umt.edu.pk and @my.umt.edu.pk accounts only.';
     END IF;
     RETURN NEW;
